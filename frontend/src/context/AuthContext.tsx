@@ -24,6 +24,106 @@ import {
 
 const API_BASE = '/api';
 
+const STATIC_USERS_KEY = 'rs_ghpages_demo_users_v1';
+
+function isStaticGitHubPages(): boolean {
+  if (typeof window === 'undefined') return false;
+  const h = window.location.hostname;
+  return h.endsWith('github.io') || h.endsWith('github.com');
+}
+
+function makeInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'RS';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function loadStaticDemoUsers(): Array<User & { _pw: string }> {
+  const defaults: Array<User & { _pw: string }> = [
+    {
+      id: 'demo-citizen-1',
+      full_name: 'Devanboina Tharun',
+      email: 'citizen@roadsense-ai.local',
+      role: 'citizen',
+      organization: 'Hyderabad Commuter',
+      badge_or_vehicle: 'TS 09 EV 4412',
+      phone: '+91 98765 43210',
+      preferred_junction: 'Cyber Towers X Road',
+      avatar_initials: 'DT',
+      created_at: new Date().toISOString(),
+      last_login_at: new Date().toISOString(),
+      _pw: 'Citizen@2026!',
+    },
+    {
+      id: 'demo-operator-1',
+      full_name: 'Dr. P. Venkatesh',
+      email: 'operator@roadsense-ai.local',
+      role: 'operator',
+      organization: 'Hyderabad Traffic Operations Center',
+      badge_or_vehicle: 'TOC-HYD-01',
+      phone: '+91 90000 11111',
+      preferred_junction: 'Cyber Towers X Road',
+      avatar_initials: 'PV',
+      created_at: new Date().toISOString(),
+      last_login_at: new Date().toISOString(),
+      _pw: 'Operator@2026!',
+    },
+    {
+      id: 'demo-officer-1',
+      full_name: 'Insp. K. Sridhar',
+      email: 'officer@roadsense-ai.local',
+      role: 'officer',
+      organization: 'Cyberabad Traffic Police',
+      badge_or_vehicle: 'TPS-CYB-204',
+      phone: '+91 90000 22222',
+      preferred_junction: 'Cyber Towers X Road',
+      avatar_initials: 'KS',
+      created_at: new Date().toISOString(),
+      last_login_at: new Date().toISOString(),
+      _pw: 'Officer@2026!',
+    },
+    {
+      id: 'demo-admin-1',
+      full_name: 'RoadSense System Admin',
+      email: 'admin@roadsense-ai.local',
+      role: 'admin',
+      organization: 'RoadSense AI Platform',
+      badge_or_vehicle: 'ADMIN-001',
+      phone: '+91 90000 33333',
+      preferred_junction: 'Cyber Towers X Road',
+      avatar_initials: 'SA',
+      created_at: new Date().toISOString(),
+      last_login_at: new Date().toISOString(),
+      _pw: 'Admin@2026!',
+    },
+  ];
+  try {
+    const raw = localStorage.getItem(STATIC_USERS_KEY);
+    if (!raw) return defaults;
+    const saved = JSON.parse(raw) as Array<User & { _pw: string }>;
+    const byEmail = new Map<string, User & { _pw: string }>();
+    for (const u of defaults) byEmail.set(u.email.toLowerCase(), u);
+    for (const u of saved) byEmail.set(u.email.toLowerCase(), u);
+    return Array.from(byEmail.values());
+  } catch {
+    return defaults;
+  }
+}
+
+function saveStaticDemoUsers(users: Array<User & { _pw: string }>) {
+  try {
+    localStorage.setItem(STATIC_USERS_KEY, JSON.stringify(users));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function stripPw(u: User & { _pw: string }): User {
+  const { _pw: _ignored, ...safe } = u;
+  return safe;
+}
+
 export function getCookieValue(name: string): string | null {
   if (typeof document === 'undefined') return null;
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -126,6 +226,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = useCallback(
     async (req: LoginRequest): Promise<User> => {
       setError(null);
+      if (isStaticGitHubPages()) {
+        const users = loadStaticDemoUsers();
+        const found = users.find(
+          (u) => u.email.toLowerCase() === req.email.trim().toLowerCase()
+        );
+        if (!found || found._pw !== req.password) {
+          const msg = 'Invalid email or password (use a registered account or a quick demo persona below).';
+          setError(msg);
+          throw new Error(msg);
+        }
+        found.last_login_at = new Date().toISOString();
+        saveStaticDemoUsers(users);
+        const safeUser = stripPw(found);
+        setMemoryToken('static-demo-memory-token');
+        setUser(safeUser);
+        return safeUser;
+      }
+
       const res = await fetch(`${API_BASE}/auth/login`, {
         method: 'POST',
         credentials: 'include',
@@ -151,6 +269,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const register = useCallback(
     async (req: RegisterRequest): Promise<User> => {
       setError(null);
+      if (isStaticGitHubPages()) {
+        const users = loadStaticDemoUsers();
+        const emailLower = req.email.trim().toLowerCase();
+        if (users.some((u) => u.email.toLowerCase() === emailLower)) {
+          const msg = 'An account with this email already exists.';
+          setError(msg);
+          throw new Error(msg);
+        }
+        const now = new Date().toISOString();
+        const created: User & { _pw: string } = {
+          id: `demo-cit-${Date.now()}`,
+          full_name: req.full_name.trim(),
+          email: emailLower,
+          role: 'citizen',
+          organization: 'Hyderabad Commuter',
+          badge_or_vehicle: 'TS 09 EV 4412',
+          phone: req.phone?.trim() || '',
+          preferred_junction: 'Cyber Towers X Road',
+          avatar_initials: makeInitials(req.full_name),
+          created_at: now,
+          last_login_at: now,
+          _pw: req.password,
+        };
+        users.push(created);
+        saveStaticDemoUsers(users);
+        const safeUser = stripPw(created);
+        setMemoryToken('static-demo-memory-token');
+        setUser(safeUser);
+        return safeUser;
+      }
+
       const res = await fetch(`${API_BASE}/auth/register`, {
         method: 'POST',
         credentials: 'include',
@@ -230,6 +379,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const updateProfile = useCallback(
     async (req: ProfileUpdateRequest): Promise<User> => {
+      if (isStaticGitHubPages() && user) {
+        const users = loadStaticDemoUsers();
+        const idx = users.findIndex((u) => u.email.toLowerCase() === user.email.toLowerCase());
+        if (idx >= 0) {
+          users[idx] = {
+            ...users[idx],
+            ...req,
+            avatar_initials: makeInitials(req.full_name || users[idx].full_name),
+          };
+          saveStaticDemoUsers(users);
+          const safe = stripPw(users[idx]);
+          setUser(safe);
+          return safe;
+        }
+      }
       const res = await authorizedFetch(`${API_BASE}/profile/me`, {
         method: 'PATCH',
         body: JSON.stringify(req),
@@ -242,7 +406,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(updated);
       return updated;
     },
-    [authorizedFetch]
+    [authorizedFetch, user]
   );
 
   const getActivity = useCallback(async (): Promise<ProfileActivity> => {

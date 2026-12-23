@@ -27,7 +27,7 @@ const isLocalDevHost = (): boolean => {
   if (typeof window === 'undefined') return false;
   const h = window.location.hostname;
   const isDev = Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV);
-  return isDev && (h === 'localhost' || h === '127.0.0.1');
+  return (isDev && (h === 'localhost' || h === '127.0.0.1')) || h.endsWith('github.io');
 };
 
 function evaluatePasswordStrength(pw: string): { score: number; label: string; color: string } {
