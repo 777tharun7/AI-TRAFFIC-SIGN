@@ -69,7 +69,8 @@ let cachedOcrWorker: TesseractWorker | null = null;
 async function loadClassMapping(): Promise<Record<number, ClassMeta>> {
   if (cachedClasses) return cachedClasses;
   try {
-    const res = await fetch('./models/class_mapping.json');
+    const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || './';
+    const res = await fetch(`${base}models/class_mapping.json`);
     if (res.ok) {
       const json = await res.json();
       const map: Record<number, ClassMeta> = {};
@@ -106,9 +107,11 @@ async function getOnnxSession(): Promise<ort.InferenceSession | null> {
 
   sessionLoadingPromise = (async () => {
     try {
-      // Use reliable WASM CDN fallback if local wasm files aren't copied into dist
-      ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
-      const session = await ort.InferenceSession.create('./models/traffic_sign_v1.onnx', {
+      const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || './';
+      // Single-threaded WASM is required on GitHub Pages (no COOP/COEP headers for SharedArrayBuffer)
+      ort.env.wasm.numThreads = 1;
+      ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
+      const session = await ort.InferenceSession.create(`${base}models/traffic_sign_v1.onnx`, {
         executionProviders: ['wasm'],
       });
       cachedSession = session;
