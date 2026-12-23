@@ -58,6 +58,7 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({ section = 
   const [appealProof, setAppealProof] = useState('');
   const [appealSubmitting, setAppealSubmitting] = useState(false);
   const [emailPreviewChallan, setEmailPreviewChallan] = useState<SimChallanRow | null>(null);
+  const [noticeChannel, setNoticeChannel] = useState<'EMAIL' | 'SMS' | 'WHATSAPP'>('EMAIL');
   const [summary, setSummary] = useState<{
     preferred_junction: string;
     vehicle_plate: string;
@@ -364,6 +365,19 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({ section = 
               </div>
             )}
 
+            <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-xs text-[#475569] flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <strong className="text-[#0F172A]">Alert Contact:</strong>{' '}
+                <span className="font-mono">{user.email}</span> &bull;{' '}
+                <span className="font-mono">{user.phone || 'Add phone in Profile'}</span>
+              </div>
+              <div>
+                <strong className="text-[#0F172A]">Support Helpline (Toll-Free):</strong>{' '}
+                <span className="font-mono font-semibold text-[#2563EB]">1800-425-0108</span> &bull;{' '}
+                <span className="font-mono">support@roadsense-ai.local</span>
+              </div>
+            </div>
+
             {simChallans.length === 0 ? (
               <div className="p-5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-medium">
                 No e-Challan notices on record for your vehicle.
@@ -421,10 +435,13 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({ section = 
                           <div className="flex flex-wrap gap-2">
                             <button
                               type="button"
-                              onClick={() => setEmailPreviewChallan(c)}
+                              onClick={() => {
+                                setNoticeChannel('EMAIL');
+                                setEmailPreviewChallan(c);
+                              }}
                               className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[#CBD5E1] bg-white text-[#0F172A] text-xs font-semibold cursor-pointer"
                             >
-                              Email Notice
+                              Email / SMS / WhatsApp
                             </button>
                             {rStatus === 'PENDING_CI_REVIEW' && (
                               <button
@@ -496,35 +513,109 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({ section = 
               </div>
             )}
 
-            {emailPreviewChallan && (
-              <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-                <div className="bg-white rounded-2xl max-w-md w-full p-5 space-y-3 border border-[#E2E8F0] shadow-2xl">
-                  <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-2">
-                    <span className="text-xs font-mono font-bold text-[#2563EB]">EMAIL NOTICE PREVIEW</span>
-                    <button
-                      type="button"
-                      onClick={() => setEmailPreviewChallan(null)}
-                      className="text-xs font-semibold text-[#475569] cursor-pointer"
-                    >
-                      Close
-                    </button>
-                  </div>
-                  <div className="text-xs space-y-2 text-[#0F172A]">
-                    <div><strong>To:</strong> {user.email}</div>
-                    <div><strong>Subject:</strong> Traffic Notice {emailPreviewChallan.id} — {emailPreviewChallan.vehicle_plate}</div>
-                    <p className="text-[#475569] leading-relaxed bg-[#F8FAFC] p-3 rounded-xl border border-[#E2E8F0]">
-                      Dear {user.full_name},<br /><br />
-                      A highway/city traffic notice (<strong>{emailPreviewChallan.id}</strong>) has been logged for vehicle{' '}
-                      <strong>{emailPreviewChallan.vehicle_plate}</strong> for <strong>{emailPreviewChallan.violation_type}</strong> at{' '}
-                      {emailPreviewChallan.junction_name}.<br /><br />
-                      If this occurred due to an emergency situation, please submit your explanation application with proof within{' '}
-                      <strong>24 hours</strong> from your Citizen Portal. During Circle Inspector verification, this challan will be placed{' '}
-                      <strong>ON HOLD</strong>.
-                    </p>
+            {emailPreviewChallan && (() => {
+              const driverPhone = user.phone?.trim() || '+91 98765 43210';
+              const waDigits = driverPhone.replace(/[^\d]/g, '');
+              const smsText = `RoadSense AI Traffic Notice (${emailPreviewChallan.id}): Vehicle ${emailPreviewChallan.vehicle_plate} flagged for ${emailPreviewChallan.violation_type} at ${emailPreviewChallan.junction_name}. Fine: Rs.${emailPreviewChallan.fine_inr}. If emergency, submit explanation + proof within 24 hrs in Citizen Portal to HOLD for CI review. Toll-Free: 1800-425-0108 | support@roadsense-ai.local`;
+              return (
+                <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+                  <div className="bg-white rounded-2xl max-w-lg w-full p-5 space-y-4 border border-[#E2E8F0] shadow-2xl">
+                    <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-2.5">
+                      <div>
+                        <span className="text-xs font-mono font-bold text-[#2563EB] block">
+                          MULTI-CHANNEL CHALLAN ALERT PREVIEW
+                        </span>
+                        <span className="text-[11px] text-[#475569]">
+                          Simulated local preview &bull; sent to driver&apos;s Email, SMS &amp; WhatsApp
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setEmailPreviewChallan(null)}
+                        className="text-xs font-semibold text-[#475569] hover:text-[#0F172A] cursor-pointer px-2 py-1"
+                      >
+                        Close
+                      </button>
+                    </div>
+
+                    {/* Channel Tabs */}
+                    <div className="grid grid-cols-3 gap-2">
+                      {(['EMAIL', 'SMS', 'WHATSAPP'] as const).map((ch) => (
+                        <button
+                          key={ch}
+                          type="button"
+                          onClick={() => setNoticeChannel(ch)}
+                          className={`min-h-[38px] rounded-xl text-xs font-semibold border cursor-pointer ${
+                            noticeChannel === ch
+                              ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                              : 'bg-[#F8FAFC] text-[#475569] border-[#E2E8F0]'
+                          }`}
+                        >
+                          {ch === 'EMAIL' ? 'Email Notice' : ch === 'SMS' ? 'SMS Alert' : 'WhatsApp Alert'}
+                        </button>
+                      ))}
+                    </div>
+
+                    {noticeChannel === 'EMAIL' && (
+                      <div className="text-xs space-y-2 text-[#0F172A]">
+                        <div><strong>From:</strong> support@roadsense-ai.local</div>
+                        <div><strong>To:</strong> {user.email}</div>
+                        <div><strong>Subject:</strong> Traffic Notice {emailPreviewChallan.id} — {emailPreviewChallan.vehicle_plate}</div>
+                        <div className="text-[#475569] leading-relaxed bg-[#F8FAFC] p-3.5 rounded-xl border border-[#E2E8F0] space-y-2">
+                          <p>Dear {user.full_name},</p>
+                          <p>
+                            A traffic enforcement notice (<strong>{emailPreviewChallan.id}</strong>) has been logged for vehicle{' '}
+                            <strong>{emailPreviewChallan.vehicle_plate}</strong> ({emailPreviewChallan.vehicle_category}) for{' '}
+                            <strong>{emailPreviewChallan.violation_type}</strong> at {emailPreviewChallan.junction_name}.
+                          </p>
+                          <p>
+                            If this occurred due to an emergency, please submit your explanation application with proof within{' '}
+                            <strong>24 hours</strong> from your Citizen Portal. During Circle Inspector verification, the challan is placed{' '}
+                            <strong>ON HOLD</strong>.
+                          </p>
+                          <p className="pt-2 border-t border-[#E2E8F0] font-mono text-[11px] text-[#0F172A]">
+                            Toll-Free Helpline: <strong>1800-425-0108</strong> (Demo)<br />
+                            Support Email: <strong>support@roadsense-ai.local</strong>
+                          </p>
+                        </div>
+                      </div>
+                    )}
+
+                    {noticeChannel === 'SMS' && (
+                      <div className="space-y-2 text-xs">
+                        <div className="text-[#475569]">
+                          <strong>Driver Mobile:</strong> <span className="font-mono text-[#0F172A]">{driverPhone}</span>
+                        </div>
+                        <div className="bg-slate-900 text-slate-100 font-mono text-[11px] leading-relaxed p-4 rounded-2xl">
+                          <div className="text-emerald-400 font-bold mb-1">SMS • ROADSENSE-AI</div>
+                          {smsText}
+                        </div>
+                      </div>
+                    )}
+
+                    {noticeChannel === 'WHATSAPP' && (
+                      <div className="space-y-3 text-xs">
+                        <div className="text-[#475569]">
+                          <strong>Driver WhatsApp:</strong> <span className="font-mono text-[#0F172A]">{driverPhone}</span>
+                        </div>
+                        <div className="bg-emerald-50 border border-emerald-200 text-emerald-950 p-4 rounded-2xl leading-relaxed space-y-2">
+                          <div className="font-bold text-emerald-800">RoadSense AI • Official Notice Alert</div>
+                          <p>{smsText}</p>
+                        </div>
+                        <a
+                          href={`https://wa.me/${waDigits}?text=${encodeURIComponent(smsText)}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="w-full min-h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold flex items-center justify-center"
+                        >
+                          Open Message in WhatsApp
+                        </a>
+                      </div>
+                    )}
                   </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
         )}
 

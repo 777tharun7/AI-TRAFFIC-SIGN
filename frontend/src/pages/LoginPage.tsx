@@ -6,6 +6,7 @@ import {
   Lock,
   Mail,
   MapPin,
+  Phone,
   ShieldCheck,
   User as UserIcon,
   ArrowRight,
@@ -48,6 +49,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ initialMode = 'login' }) =
 
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -94,6 +96,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ initialMode = 'login' }) =
           : await register({
               full_name: fullName.trim(),
               email: email.trim(),
+              phone: phone.trim(),
               password,
               role: 'citizen',
             });
@@ -183,6 +186,26 @@ export const LoginPage: React.FC<LoginPageProps> = ({ initialMode = 'login' }) =
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Devanboina Tharun"
                     className="w-full min-h-[44px] pl-10 pr-4 py-2.5 bg-white border border-[#CBD5E1] rounded-xl text-sm text-[#0F172A] placeholder:text-slate-500 rs-light-focus"
+                  />
+                </div>
+              </div>
+            )}
+
+            {mode === 'register' && (
+              <div className="space-y-1.5">
+                <label htmlFor="auth-phone" className="block text-sm font-medium text-[#0F172A]">
+                  Mobile number <span className="text-xs font-normal text-[#475569]">(for SMS &amp; WhatsApp e-Challan alerts)</span>
+                </label>
+                <div className="relative">
+                  <Phone className="w-4 h-4 text-[#475569] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="auth-phone"
+                    type="tel"
+                    required
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="+91 98765 43210"
+                    className="w-full min-h-[44px] pl-10 pr-4 py-2.5 bg-white border border-[#CBD5E1] rounded-xl text-sm font-mono text-[#0F172A] placeholder:text-slate-500 rs-light-focus"
                   />
                 </div>
               </div>
