@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { api } from '../services/api';
 import { createWorker } from 'tesseract.js';
+import { classifyRoiInBrowser } from '../engine/visionInference';
 
 const SPEED_LIMIT_CLASS_MAP: Record<number, { class_id: number; name: string; code: string; value: number }> = {
   20: { class_id: 0, name: 'Speed Limit 20 km/h', code: 'SPEED_LIMIT_20', value: 20 },
@@ -760,7 +761,61 @@ export const CameraSignCaptureTracker: React.FC = () => {
         return;
       }
 
-      // B) Custom user image or webcam crop with offline backend: analyze image pixels directly
+      // B) Custom user image or webcam crop with offline backend (GitHub Pages):
+      // Run the EXACT exported 43-class ONNX model (traffic_sign_v1.onnx) + Tesseract Speed OCR
+      const onnxRes = await classifyRoiInBrowser({
+        imageSrc,
+        bbox: bboxArr,
+        enableOcr: true
+      }).catch((e) => {
+        console.warn('Browser ONNX inference fallback to pixel classifier:', e);
+        return null;
+      });
+      if (onnxRes && onnxRes.primary) {
+        const p = onnxRes.primary;
+        const primaryObj: PredictionItem = {
+          class_id: p.class_id,
+          confidence: p.confidence,
+          name: p.name,
+          code: p.code,
+          category: p.category,
+          priority: p.priority,
+          value: p.value ?? undefined,
+          unit: p.unit ?? undefined
+        };
+        const seen = new Set<string>();
+        const uniqueTop5: PredictionItem[] = [];
+        for (const cand of onnxRes.top_5) {
+          const key = `${cand.class_id}:${cand.code}`;
+          if (!seen.has(key) && uniqueTop5.length < 5) {
+            seen.add(key);
+            uniqueTop5.push({
+              class_id: cand.class_id,
+              confidence: cand.confidence,
+              name: cand.name,
+              code: cand.code,
+              category: cand.category,
+              priority: cand.priority,
+              value: cand.value ?? undefined,
+              unit: cand.unit ?? undefined
+            });
+          }
+        }
+        setCropResult({
+          bbox: bboxArr,
+          primary: primaryObj,
+          top_5: uniqueTop5.length > 0 ? uniqueTop5 : [primaryObj],
+          cropped_roi_base64: cropPreview,
+          latency_ms: Math.round(onnxRes.latency_ms * 10) / 10,
+          fps: onnxRes.fps,
+          vehicle_action: onnxRes.vehicle_action,
+          target_speed_kmh: onnxRes.target_speed_kmh,
+          timestamp: Date.now()
+        });
+        return;
+      }
+
+      // C) Final pixel + OCR fallback if ONNX session cannot initialize
       const localPred = await classifyImageSrcLocally(imageSrc, bboxArr);
       if (localPred) {
         const primaryObj: PredictionItem = {
@@ -1109,12 +1164,12 @@ export const CameraSignCaptureTracker: React.FC = () => {
           </div>
 
           {/* Quick Stats */}
-          <div className="flex items-center gap-3 bg-slate-900/80 border border-slate-700/80 p-2.5 rounded-xl">
-            <div className="text-center px-3 border-r border-slate-700">
+          <div className="flex flex-wrap items-center gap-3 bg-slate-900/80 border border-slate-700/80 p-2.5 rounded-xl">
+            <div className="text-center px-3 sm:border-r border-slate-700">
               <span className="text-xs text-slate-400 block font-mono">BACKBONE</span>
               <span className="text-sm font-bold text-cyan-400 font-mono">43-Class CNN</span>
             </div>
-            <div className="text-center px-3 border-r border-slate-700">
+            <div className="text-center px-3 sm:border-r border-slate-700">
               <span className="text-xs text-slate-400 block font-mono">ROI SIZE</span>
               <span className="text-sm font-bold text-emerald-400 font-mono">64×64 Sub-pixel</span>
             </div>
@@ -1129,9 +1184,9 @@ export const CameraSignCaptureTracker: React.FC = () => {
       </div>
 
       {/* Main Studio Grid */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left Column: Camera / Frame Workspace (7 cols) */}
-        <div className="xl:col-span-7 space-y-4">
+        <div className="lg:col-span-7 min-w-0 space-y-4">
           <div className="bg-[#0B151C] border border-slate-700/80 rounded-2xl p-4 relative shadow-xl">
             {/* Toolbar */}
             <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800">
@@ -1327,7 +1382,7 @@ export const CameraSignCaptureTracker: React.FC = () => {
         </div>
 
         {/* Right Column: AI Prediction & Digital Vehicle HUD (5 cols) */}
-        <div className="xl:col-span-5 space-y-4">
+        <div className="lg:col-span-5 min-w-0 space-y-4">
           {/* Active Detected Sign Card */}
           <div className="bg-[#0B151C] border border-cyan-500/40 rounded-2xl p-5 relative shadow-xl">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
