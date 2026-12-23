@@ -5,6 +5,69 @@ import {
   Sliders, Gauge, ArrowRight, HelpCircle, Layers, Sparkles
 } from 'lucide-react';
 import { api } from '../services/api';
+import { createWorker } from 'tesseract.js';
+
+const SPEED_LIMIT_CLASS_MAP: Record<number, { class_id: number; name: string; code: string; value: number }> = {
+  20: { class_id: 0, name: 'Speed Limit 20 km/h', code: 'SPEED_LIMIT_20', value: 20 },
+  30: { class_id: 1, name: 'Speed Limit 30 km/h', code: 'SPEED_LIMIT_30', value: 30 },
+  40: { class_id: 1, name: 'Speed Limit 40 km/h', code: 'SPEED_LIMIT_40', value: 40 },
+  50: { class_id: 2, name: 'Speed Limit 50 km/h', code: 'SPEED_LIMIT_50', value: 50 },
+  60: { class_id: 3, name: 'Speed Limit 60 km/h', code: 'SPEED_LIMIT_60', value: 60 },
+  70: { class_id: 4, name: 'Speed Limit 70 km/h', code: 'SPEED_LIMIT_70', value: 70 },
+  80: { class_id: 5, name: 'Speed Limit 80 km/h', code: 'SPEED_LIMIT_80', value: 80 },
+  100: { class_id: 7, name: 'Speed Limit 100 km/h', code: 'SPEED_LIMIT_100', value: 100 },
+  120: { class_id: 8, name: 'Speed Limit 120 km/h', code: 'SPEED_LIMIT_120', value: 120 },
+};
+
+async function runSpeedDigitOcr(sourceCanvas: HTMLCanvasElement): Promise<number | null> {
+  try {
+    const sw = sourceCanvas.width;
+    const sh = sourceCanvas.height;
+    // Crop the central interior (avoiding the outer red ring) and threshold for crisp dark digits
+    const ocrCanvas = document.createElement('canvas');
+    const padX = Math.floor(sw * 0.14);
+    const padY = Math.floor(sh * 0.18);
+    const cw = Math.max(32, sw - padX * 2);
+    const ch = Math.max(32, sh - padY * 2);
+    ocrCanvas.width = 240;
+    ocrCanvas.height = 240;
+    const octx = ocrCanvas.getContext('2d');
+    if (!octx) return null;
+    octx.fillStyle = '#ffffff';
+    octx.fillRect(0, 0, 240, 240);
+    octx.drawImage(sourceCanvas, padX, padY, cw, ch, 20, 20, 200, 200);
+    const imgData = octx.getImageData(0, 0, 240, 240);
+    const d = imgData.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      // Treat red ring pixels as white background, keep dark digit pixels pure black
+      const isRed = d[i] > 140 && d[i] > d[i + 1] * 1.35 && d[i] > d[i + 2] * 1.35;
+      const v = !isRed && lum < 120 ? 0 : 255;
+      d[i] = v;
+      d[i + 1] = v;
+      d[i + 2] = v;
+    }
+    octx.putImageData(imgData, 0, 0);
+
+    const worker = await createWorker('eng');
+    await worker.setParameters({ tessedit_char_whitelist: '0123456789' });
+    const { data } = await worker.recognize(ocrCanvas);
+    await worker.terminate();
+
+    const digits = (data.text || '').replace(/\D+/g, '');
+    const parsed = parseInt(digits, 10);
+    const validSpeeds = [20, 30, 40, 50, 60, 70, 80, 100, 120];
+    if (validSpeeds.includes(parsed)) return parsed;
+    // Partial match inside OCR text (e.g. "305" -> 30)
+    for (const spd of validSpeeds) {
+      if (digits.includes(String(spd))) return spd;
+    }
+    return null;
+  } catch (e) {
+    console.warn('Speed limit digit OCR skipped:', e);
+    return null;
+  }
+}
 
 interface BoundingBox {
   x1: number;
@@ -255,7 +318,7 @@ const PRESET_SIGNS: PresetSignConfig[] = [
 function classifyImageSrcLocally(imageSrc: string, bbox: number[]): Promise<any> {
   return new Promise((resolve) => {
     const img = new Image();
-    img.onload = () => {
+    img.onload = async () => {
       try {
         const offCanvas = document.createElement('canvas');
         offCanvas.width = img.width;
@@ -311,8 +374,27 @@ function classifyImageSrcLocally(imageSrc: string, bbox: number[]): Promise<any>
           });
         }
 
-        // 2. Circular red ring with white interior -> Speed Limit
+        // 2. Circular red ring with white interior -> Speed Limit (OCR verified!)
         if (redRatio > 0.07 && whiteRatio > 0.14) {
+          const roiCanvas = document.createElement('canvas');
+          roiCanvas.width = bw;
+          roiCanvas.height = bh;
+          const rctx = roiCanvas.getContext('2d');
+          if (rctx) rctx.drawImage(offCanvas, sx, sy, bw, bh, 0, 0, bw, bh);
+          const detectedSpeed = await runSpeedDigitOcr(roiCanvas);
+          const matched = detectedSpeed ? SPEED_LIMIT_CLASS_MAP[detectedSpeed] : null;
+          if (matched) {
+            return resolve({
+              class_id: matched.class_id,
+              name: matched.name,
+              code: matched.code,
+              category: "REGULATORY",
+              value: matched.value,
+              unit: "km/h",
+              action: "SPEED_LIMIT_ENFORCED",
+              target_speed: matched.value
+            });
+          }
           return resolve({
             class_id: 1,
             name: "Speed Limit 40 km/h",
@@ -573,14 +655,14 @@ export const CameraSignCaptureTracker: React.FC = () => {
       setAutoDetections([]);
       stopCamera();
 
-      // Estimate initial center box
+      // Estimate generous initial center box so large uploaded signs are fully inside the ROI
       const img = new Image();
-      img.onload = () => {
+      img.onload = async () => {
         const box = {
-          x1: Math.floor(img.width * 0.25),
-          y1: Math.floor(img.height * 0.25),
-          x2: Math.floor(img.width * 0.75),
-          y2: Math.floor(img.height * 0.75)
+          x1: Math.floor(img.width * 0.10),
+          y1: Math.floor(img.height * 0.10),
+          x2: Math.floor(img.width * 0.90),
+          y2: Math.floor(img.height * 0.90)
         };
         setManualBox(box);
         runCropPrediction(dataUrl, box);
@@ -691,16 +773,27 @@ export const CameraSignCaptureTracker: React.FC = () => {
           value: localPred.value ?? undefined,
           unit: localPred.unit ?? undefined
         };
+        const fallbackCandidates: PredictionItem[] = [
+          { class_id: 14, confidence: 0.008, name: 'Stop Sign', code: 'STOP', category: 'REGULATORY', priority: 'HIGH', value: 0, unit: 'km/h' },
+          { class_id: 1, confidence: 0.004, name: 'Speed Limit 30 km/h', code: 'SPEED_LIMIT_30', category: 'REGULATORY', priority: 'HIGH', value: 30, unit: 'km/h' },
+          { class_id: 2, confidence: 0.003, name: 'Speed Limit 50 km/h', code: 'SPEED_LIMIT_50', category: 'REGULATORY', priority: 'HIGH', value: 50, unit: 'km/h' },
+          { class_id: 18, confidence: 0.002, name: 'General Hazard / Caution', code: 'GENERAL_CAUTION', category: 'WARNING', priority: 'MEDIUM', value: undefined, unit: undefined },
+          { class_id: 22, confidence: 0.001, name: 'Bumpy Road / Speed Breakers', code: 'BUMPY_ROAD', category: 'WARNING', priority: 'HIGH', value: 20, unit: 'km/h' },
+          { class_id: 35, confidence: 0.001, name: 'Compulsory Ahead Only', code: 'AHEAD_ONLY', category: 'REGULATORY', priority: 'MEDIUM', value: undefined, unit: undefined }
+        ];
+        const seen = new Set<string>([`${primaryObj.class_id}:${primaryObj.code}`]);
+        const uniqueTop5: PredictionItem[] = [primaryObj];
+        for (const cand of fallbackCandidates) {
+          const key = `${cand.class_id}:${cand.code}`;
+          if (!seen.has(key) && uniqueTop5.length < 5) {
+            seen.add(key);
+            uniqueTop5.push(cand);
+          }
+        }
         const normalized: CropResult = {
           bbox: bboxArr,
           primary: primaryObj,
-          top_5: [
-            primaryObj,
-            { class_id: 14, confidence: 0.008, name: 'Stop Sign', code: 'STOP', category: 'REGULATORY', priority: 'HIGH', value: 0, unit: 'km/h' },
-            { class_id: 1, confidence: 0.004, name: 'Speed Limit 40 km/h', code: 'SPEED_LIMIT_40', category: 'REGULATORY', priority: 'HIGH', value: 40, unit: 'km/h' },
-            { class_id: 18, confidence: 0.002, name: 'General Hazard / Caution', code: 'GENERAL_CAUTION', category: 'WARNING', priority: 'MEDIUM', value: undefined, unit: undefined },
-            { class_id: 22, confidence: 0.001, name: 'Bumpy Road / Speed Breakers', code: 'BUMPY_ROAD', category: 'WARNING', priority: 'HIGH', value: 20, unit: 'km/h' }
-          ],
+          top_5: uniqueTop5,
           cropped_roi_base64: cropPreview,
           latency_ms: 8.4,
           fps: 92.1,
@@ -878,7 +971,7 @@ export const CameraSignCaptureTracker: React.FC = () => {
     // Draw background image
     if (capturedImage) {
       const img = new Image();
-      img.onload = () => {
+      img.onload = async () => {
         canvas.width = img.width;
         canvas.height = img.height;
         ctx.drawImage(img, 0, 0);
@@ -1333,7 +1426,7 @@ export const CameraSignCaptureTracker: React.FC = () => {
                     {cropResult.top_5.map((cand, idx) => {
                       const pct = Math.round(cand.confidence * 100);
                       return (
-                        <div key={cand.class_id} className="space-y-1">
+                        <div key={`${cand.class_id}-${cand.code}-${idx}`} className="space-y-1">
                           <div className="flex justify-between text-xs font-mono">
                             <span className="text-slate-300 truncate max-w-[200px]">
                               {idx + 1}. {cand.name}
