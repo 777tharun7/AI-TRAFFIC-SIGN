@@ -202,3 +202,35 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }
+
+/* Dedicated Light-Theme Design System for Auth, Profile & Role-Based Portals */
+.rs-light-page {
+  background-color: #f8fafc;
+  color: #0f172a;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+.rs-light-card {
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 1rem;
+  box-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.04);
+}
+
+.rs-btn-primary {
+  background-color: #2563eb;
+  color: #ffffff;
+  font-weight: 600;
+  border-radius: 0.75rem;
+  min-height: 44px;
+  transition: background-color 150ms ease, transform 120ms ease;
+}
+
+.rs-btn-primary:hover {
+  background-color: #1d4ed8;
+}
+
+.rs-light-focus:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}

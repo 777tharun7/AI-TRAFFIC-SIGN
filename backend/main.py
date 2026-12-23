@@ -59,8 +59,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-CSRF-Token"],
 )
 
 # Mount data folder for real images and templates
@@ -101,6 +101,15 @@ async def websocket_signals_endpoint(websocket: WebSocket):
             await websocket.receive_text()
     except WebSocketDisconnect:
         ws_manager.disconnect(websocket, "signals")
+
+@app.websocket("/ws/ecosystem")
+async def websocket_ecosystem_endpoint(websocket: WebSocket):
+    await ws_manager.connect(websocket, "ecosystem")
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        ws_manager.disconnect(websocket, "ecosystem")
 
 # Mount frontend build if available
 frontend_dist_path = os.path.join(base_project_dir, "frontend", "dist")
