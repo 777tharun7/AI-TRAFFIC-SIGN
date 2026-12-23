@@ -25,11 +25,48 @@ import {
 const API_BASE = '/api';
 
 const STATIC_USERS_KEY = 'rs_ghpages_demo_users_v1';
+const STATIC_LOGIN_LOG_KEY = 'rs_ghpages_login_history_v1';
 
-function isStaticGitHubPages(): boolean {
+export interface StaticLoginEvent {
+  id: string;
+  user_id: string;
+  full_name: string;
+  email: string;
+  role: User['role'];
+  event: 'LOGIN' | 'REGISTER' | 'ROLE_CHANGE';
+  timestamp: string;
+  user_agent: string;
+}
+
+export function isStaticGitHubPages(): boolean {
   if (typeof window === 'undefined') return false;
   const h = window.location.hostname;
   return h.endsWith('github.io') || h.endsWith('github.com');
+}
+
+export function recordStaticLoginEvent(ev: Omit<StaticLoginEvent, 'id' | 'timestamp' | 'user_agent'>) {
+  try {
+    const raw = localStorage.getItem(STATIC_LOGIN_LOG_KEY);
+    const list: StaticLoginEvent[] = raw ? JSON.parse(raw) : [];
+    const next: StaticLoginEvent = {
+      ...ev,
+      id: `evt-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      timestamp: new Date().toISOString(),
+      user_agent: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 80) : 'Browser',
+    };
+    localStorage.setItem(STATIC_LOGIN_LOG_KEY, JSON.stringify([next, ...list].slice(0, 100)));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function getStaticLoginHistory(): StaticLoginEvent[] {
+  try {
+    const raw = localStorage.getItem(STATIC_LOGIN_LOG_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
 }
 
 function makeInitials(name: string): string {
@@ -122,6 +159,26 @@ function saveStaticDemoUsers(users: Array<User & { _pw: string }>) {
 function stripPw(u: User & { _pw: string }): User {
   const { _pw: _ignored, ...safe } = u;
   return safe;
+}
+
+export function getStaticDemoUsersList(): User[] {
+  return loadStaticDemoUsers().map(stripPw);
+}
+
+export function updateStaticDemoUserRole(userId: string, role: User['role']): User | null {
+  const users = loadStaticDemoUsers();
+  const idx = users.findIndex((u) => u.id === userId);
+  if (idx < 0) return null;
+  users[idx].role = role;
+  saveStaticDemoUsers(users);
+  recordStaticLoginEvent({
+    user_id: users[idx].id,
+    full_name: users[idx].full_name,
+    email: users[idx].email,
+    role,
+    event: 'ROLE_CHANGE',
+  });
+  return stripPw(users[idx]);
 }
 
 export function getCookieValue(name: string): string | null {
@@ -238,6 +295,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         found.last_login_at = new Date().toISOString();
         saveStaticDemoUsers(users);
+        recordStaticLoginEvent({
+          user_id: found.id,
+          full_name: found.full_name,
+          email: found.email,
+          role: found.role,
+          event: 'LOGIN',
+        });
         const safeUser = stripPw(found);
         setMemoryToken('static-demo-memory-token');
         setUser(safeUser);
@@ -294,6 +358,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         };
         users.push(created);
         saveStaticDemoUsers(users);
+        recordStaticLoginEvent({
+          user_id: created.id,
+          full_name: created.full_name,
+          email: created.email,
+          role: created.role,
+          event: 'REGISTER',
+        });
         const safeUser = stripPw(created);
         setMemoryToken('static-demo-memory-token');
         setUser(safeUser);
@@ -410,12 +481,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const getActivity = useCallback(async (): Promise<ProfileActivity> => {
+    if (isStaticGitHubPages()) {
+      const history = getStaticLoginHistory().filter(
+        (h) => !user || h.email.toLowerCase() === user.email.toLowerCase()
+      );
+      return {
+        active_session_count: 1,
+        sessions: history.slice(0, 10).map((h) => ({
+          jti: h.id,
+          created_at: h.timestamp,
+          expires_at: new Date(Date.now() + 7 * 86400000).toISOString(),
+          revoked: false,
+          user_agent: `${h.event} • ${h.user_agent}`,
+        })),
+      };
+    }
     const res = await authorizedFetch(`${API_BASE}/profile/activity`);
     if (!res.ok) {
       throw new Error('Could not load session activity');
     }
     return res.json();
-  }, [authorizedFetch]);
+  }, [authorizedFetch, user]);
 
   const changePassword = useCallback(
     async (currentPassword: string, newPassword: string): Promise<void> => {
